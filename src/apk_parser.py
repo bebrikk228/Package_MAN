@@ -1,4 +1,4 @@
-"""Parser for Alpine Linux APKINDEX archives and direct dependencies."""
+"""Parser for Alpine Linux APKINDEX archives and dependency resolution."""
 
 import io
 import tarfile
@@ -77,22 +77,44 @@ def build_index_data(
     return pkg_deps, provides_map
 
 
-def resolve_direct_dependencies(
-    index_text: str, package: str, version: str
+def resolve_tokens(
+    raw_deps: list[str], package: str, provides_map: dict[str, str]
 ) -> list[str]:
-    """Return ordered unique direct dependencies for package and version."""
-    pkg_deps, provides_map = build_index_data(index_text)
-    key = (package, version)
-    if key not in pkg_deps:
-        raise ApkRepositoryError(
-            f"Package '{package}' version '{version}' not found."
-        )
+    """Resolve raw dependency tokens into unique package names."""
     resolved: list[str] = []
-    for raw_dep in pkg_deps[key]:
+    for raw_dep in raw_deps:
         target = provides_map.get(raw_dep, raw_dep)
         if target != package and target not in resolved:
             resolved.append(target)
     return resolved
+
+
+def build_apk_adjacency(
+    index_text: str, root_package: str, root_version: str
+) -> dict[str, list[str]]:
+    """Build adjacency map from APKINDEX starting with exact root version."""
+    pkg_deps, provides_map = build_index_data(index_text)
+    root_key = (root_package, root_version)
+    if root_key not in pkg_deps:
+        raise ApkRepositoryError(
+            f"Package '{root_package}' version '{root_version}' not found."
+        )
+    graph: dict[str, list[str]] = {}
+    for (name, _), raw_list in pkg_deps.items():
+        if name not in graph:
+            graph[name] = resolve_tokens(raw_list, name, provides_map)
+    graph[root_package] = resolve_tokens(
+        pkg_deps[root_key], root_package, provides_map
+    )
+    return graph
+
+
+def resolve_direct_dependencies(
+    index_text: str, package: str, version: str
+) -> list[str]:
+    """Return ordered unique direct dependencies for package and version."""
+    graph = build_apk_adjacency(index_text, package, version)
+    return graph[package]
 
 
 def extract_index_from_bytes(archive_bytes: bytes) -> str:

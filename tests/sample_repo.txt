@@ -1,0 +1,9 @@
+A: B C
+B: D
+C: D E
+D: E
+E: D
+F: F G
+G:
+X: Y
+Y:

@@ -1,4 +1,4 @@
-"""Entry point for Stage 2 direct dependency extraction."""
+"""Entry point for Stage 3 transitive dependency graph construction."""
 
 from pathlib import Path
 import sys
@@ -6,11 +6,17 @@ from typing import Sequence
 
 from apk_parser import (
     ApkRepositoryError,
+    build_apk_adjacency,
     extract_index_from_bytes,
     fetch_apkindex_text,
-    resolve_direct_dependencies,
 )
 from cli import AppConfig, parse_config
+from dep_graph import (
+    DependencyGraph,
+    DependencyGraphError,
+    build_bfs_graph,
+    parse_test_repository,
+)
 from validator import ConfigValidationError
 
 EXIT_SUCCESS = 0
@@ -18,38 +24,53 @@ EXIT_ERROR = 1
 GZIP_SUFFIX = ".gz"
 
 
-def load_index_text(config: AppConfig) -> str:
-    """Load APKINDEX content from remote repository or local file."""
-    if not config.test_mode:
-        return fetch_apkindex_text(config.repository)
-    try:
-        raw_bytes = Path(config.repository).read_bytes()
-    except OSError as exc:
-        raise ApkRepositoryError(f"Cannot read local index: {exc}") from exc
-    if config.repository.endswith(GZIP_SUFFIX):
-        return extract_index_from_bytes(raw_bytes)
-    return raw_bytes.decode("utf-8")
+def load_full_graph(config: AppConfig) -> dict[str, list[str]]:
+    """Load repository adjacency graph in test or live Alpine mode."""
+    if config.test_mode:
+        try:
+            raw_bytes = Path(config.repository).read_bytes()
+        except OSError as exc:
+            raise DependencyGraphError(
+                f"Cannot read test repository: {exc}"
+            ) from exc
+        if config.repository.endswith(GZIP_SUFFIX):
+            index_text = extract_index_from_bytes(raw_bytes)
+            return build_apk_adjacency(
+                index_text, config.package, config.version
+            )
+        return parse_test_repository(raw_bytes.decode("utf-8"))
+    index_text = fetch_apkindex_text(config.repository)
+    return build_apk_adjacency(index_text, config.package, config.version)
 
 
-def format_dependencies(dependencies: list[str]) -> str:
-    """Format direct dependencies list for console output."""
-    if not dependencies:
-        return "No direct dependencies."
-    return "\n".join(dependencies)
+def format_graph_output(graph: DependencyGraph) -> str:
+    """Format BFS traversal order, edges, and cycle info for console."""
+    lines = [f"BFS traversal order: {' -> '.join(graph.order)}"]
+    lines.append("Dependencies:")
+    for pkg in graph.order:
+        deps = graph.adjacency.get(pkg, [])
+        joined = ", ".join(deps) if deps else "none"
+        lines.append(f"  {pkg}: {joined}")
+    if graph.cycles:
+        cycle_strs = [f"{src} -> {dst}" for src, dst in graph.cycles]
+        lines.append(f"Cycles / shared edges detected: {', '.join(cycle_strs)}")
+    return "\n".join(lines)
 
 
 def run(argv: Sequence[str] | None = None) -> int:
-    """Execute the CLI application for Stage 2."""
+    """Execute the CLI application for Stage 3."""
     try:
         config = parse_config(argv)
-        index_text = load_index_text(config)
-        deps = resolve_direct_dependencies(
-            index_text, config.package, config.version
-        )
-    except (ConfigValidationError, ApkRepositoryError) as exc:
+        full_graph = load_full_graph(config)
+        dep_graph = build_bfs_graph(full_graph, config.package)
+    except (
+        ConfigValidationError,
+        ApkRepositoryError,
+        DependencyGraphError,
+    ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    print(format_dependencies(deps))
+    print(format_graph_output(dep_graph))
     return EXIT_SUCCESS
 
 
