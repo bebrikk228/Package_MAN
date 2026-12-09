@@ -63,6 +63,19 @@ def parse_test_repository(content: str) -> dict[str, list[str]]:
     return graph
 
 
+def invert_adjacency_graph(
+    full_graph: dict[str, list[str]],
+) -> dict[str, list[str]]:
+    """Invert graph edges so each package maps to its dependents."""
+    inverted: dict[str, list[str]] = {pkg: [] for pkg in full_graph}
+    for pkg, deps in full_graph.items():
+        for dep in deps:
+            dependents = inverted.setdefault(dep, [])
+            if pkg not in dependents:
+                dependents.append(pkg)
+    return inverted
+
+
 def build_bfs_graph(
     full_graph: dict[str, list[str]], root: str
 ) -> DependencyGraph:
@@ -93,3 +106,15 @@ def build_bfs_graph(
         order=order,
         cycles=cycles,
     )
+
+
+def build_reverse_bfs_graph(
+    full_graph: dict[str, list[str]], target: str
+) -> DependencyGraph:
+    """Build reverse dependency subgraph via non-recursive BFS."""
+    if target not in full_graph:
+        raise DependencyGraphError(
+            f"Target package '{target}' not found in repository."
+        )
+    inverted = invert_adjacency_graph(full_graph)
+    return build_bfs_graph(inverted, target)

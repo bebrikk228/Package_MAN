@@ -21,6 +21,7 @@ class AppConfig:
     test_mode: bool
     version: str
     output: str
+    reverse: bool = False
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -59,6 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="graph.png",
         help="Output PNG filename for the rendered graph.",
     )
+    parser.add_argument(
+        "-R",
+        "--reverse",
+        action="store_true",
+        help="Display reverse dependencies for the target package.",
+    )
     return parser
 
 
@@ -76,4 +83,5 @@ def parse_config(argv: Sequence[str] | None = None) -> AppConfig:
         test_mode=args.test_mode,
         version=version,
         output=output,
+        reverse=args.reverse,
     )

@@ -1,4 +1,4 @@
-"""Unit tests for Stage 3 non-recursive BFS and test repository mode."""
+"""Unit tests for Stage 3-4 non-recursive BFS and reverse dependencies."""
 
 from pathlib import Path
 import tempfile
@@ -7,6 +7,7 @@ import unittest
 from dep_graph import (
     DependencyGraphError,
     build_bfs_graph,
+    build_reverse_bfs_graph,
     parse_test_repository,
 )
 from main import run
@@ -16,7 +17,7 @@ EXIT_ERROR = 1
 
 
 class TestDependencyGraph(unittest.TestCase):
-    """Test suite for transitive BFS graph and cycle handling."""
+    """Test suite for transitive BFS graph, cycles, and reverse lookup."""
 
     def test_transitive_bfs_order(self) -> None:
         """Verify breadth-first traversal order on an acyclic graph."""
@@ -36,6 +37,23 @@ class TestDependencyGraph(unittest.TestCase):
         self.assertIn(("C", "B"), result.cycles)
         self.assertNotIn("D", result.order)
 
+    def test_reverse_dependencies_bfs(self) -> None:
+        """Verify reverse dependency discovery via non-recursive BFS."""
+        repo_text = "A: B C\nB: D\nC: D E\nD: E\n"
+        full_graph = parse_test_repository(repo_text)
+        rev_d = build_reverse_bfs_graph(full_graph, "D")
+        self.assertEqual(rev_d.order, ["D", "B", "C", "A"])
+        rev_a = build_reverse_bfs_graph(full_graph, "A")
+        self.assertEqual(rev_a.order, ["A"])
+
+    def test_reverse_dependencies_with_cycle(self) -> None:
+        """Verify reverse BFS handles cyclic dependencies cleanly."""
+        repo_text = "A: B\nB: C\nC: B\n"
+        full_graph = parse_test_repository(repo_text)
+        rev_c = build_reverse_bfs_graph(full_graph, "C")
+        self.assertEqual(rev_c.order, ["C", "B", "A"])
+        self.assertIn(("B", "C"), rev_c.cycles)
+
     def test_invalid_lowercase_package_in_test_repo(self) -> None:
         """Verify error when test repo contains non-uppercase names."""
         with self.assertRaises(DependencyGraphError):
@@ -47,14 +65,25 @@ class TestDependencyGraph(unittest.TestCase):
         with self.assertRaises(DependencyGraphError):
             build_bfs_graph(full_graph, "Z")
 
-    def test_cli_test_mode_execution(self) -> None:
-        """Verify end-to-end CLI run on a temporary test repository."""
+    def test_cli_test_and_reverse_execution(self) -> None:
+        """Verify end-to-end CLI run in forward and reverse modes."""
         with tempfile.NamedTemporaryFile("w", delete=False) as tmp:
             tmp.write("A: B C\nB: D\nC: D\nD: B\n")
             tmp_path = tmp.name
         try:
             argv = ["-p", "A", "-r", tmp_path, "-t", "-v", "1.0.0"]
             self.assertEqual(run(argv), EXIT_SUCCESS)
+            rev_argv = [
+                "-p",
+                "D",
+                "-r",
+                tmp_path,
+                "-t",
+                "-v",
+                "1.0.0",
+                "-R",
+            ]
+            self.assertEqual(run(rev_argv), EXIT_SUCCESS)
             bad_argv = ["-p", "Z", "-r", tmp_path, "-t", "-v", "1.0.0"]
             self.assertEqual(run(bad_argv), EXIT_ERROR)
         finally:

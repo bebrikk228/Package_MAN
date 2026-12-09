@@ -1,4 +1,4 @@
-"""Entry point for Stage 3 transitive dependency graph construction."""
+"""Entry point for Stage 4 dependency and reverse dependency analysis."""
 
 from pathlib import Path
 import sys
@@ -15,6 +15,7 @@ from dep_graph import (
     DependencyGraph,
     DependencyGraphError,
     build_bfs_graph,
+    build_reverse_bfs_graph,
     parse_test_repository,
 )
 from validator import ConfigValidationError
@@ -43,10 +44,18 @@ def load_full_graph(config: AppConfig) -> dict[str, list[str]]:
     return build_apk_adjacency(index_text, config.package, config.version)
 
 
-def format_graph_output(graph: DependencyGraph) -> str:
+def format_graph_output(
+    graph: DependencyGraph, reverse: bool = False
+) -> str:
     """Format BFS traversal order, edges, and cycle info for console."""
-    lines = [f"BFS traversal order: {' -> '.join(graph.order)}"]
-    lines.append("Dependencies:")
+    mode_label = "Reverse BFS" if reverse else "BFS"
+    edge_label = "Reverse dependencies (dependents)" if reverse else "Dependencies"
+    lines = [f"{mode_label} traversal order: {' -> '.join(graph.order)}"]
+    if reverse:
+        dependents = [pkg for pkg in graph.order if pkg != graph.root]
+        summary = ", ".join(dependents) if dependents else "none"
+        lines.append(f"Packages depending on {graph.root}: {summary}")
+    lines.append(f"{edge_label}:")
     for pkg in graph.order:
         deps = graph.adjacency.get(pkg, [])
         joined = ", ".join(deps) if deps else "none"
@@ -58,11 +67,14 @@ def format_graph_output(graph: DependencyGraph) -> str:
 
 
 def run(argv: Sequence[str] | None = None) -> int:
-    """Execute the CLI application for Stage 3."""
+    """Execute the CLI application for Stage 4."""
     try:
         config = parse_config(argv)
         full_graph = load_full_graph(config)
-        dep_graph = build_bfs_graph(full_graph, config.package)
+        if config.reverse:
+            dep_graph = build_reverse_bfs_graph(full_graph, config.package)
+        else:
+            dep_graph = build_bfs_graph(full_graph, config.package)
     except (
         ConfigValidationError,
         ApkRepositoryError,
@@ -70,7 +82,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    print(format_graph_output(dep_graph))
+    print(format_graph_output(dep_graph, reverse=config.reverse))
     return EXIT_SUCCESS
 
 
