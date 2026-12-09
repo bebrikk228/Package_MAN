@@ -1,4 +1,4 @@
-"""Entry point for Stage 4 dependency and reverse dependency analysis."""
+"""Entry point for Stage 5 Mermaid diagram generation and PNG rendering."""
 
 from pathlib import Path
 import sys
@@ -19,6 +19,7 @@ from dep_graph import (
     parse_test_repository,
 )
 from validator import ConfigValidationError
+from visualizer import generate_mermaid_text, save_graph_png
 
 EXIT_SUCCESS = 0
 EXIT_ERROR = 1
@@ -44,30 +45,8 @@ def load_full_graph(config: AppConfig) -> dict[str, list[str]]:
     return build_apk_adjacency(index_text, config.package, config.version)
 
 
-def format_graph_output(
-    graph: DependencyGraph, reverse: bool = False
-) -> str:
-    """Format BFS traversal order, edges, and cycle info for console."""
-    mode_label = "Reverse BFS" if reverse else "BFS"
-    edge_label = "Reverse dependencies (dependents)" if reverse else "Dependencies"
-    lines = [f"{mode_label} traversal order: {' -> '.join(graph.order)}"]
-    if reverse:
-        dependents = [pkg for pkg in graph.order if pkg != graph.root]
-        summary = ", ".join(dependents) if dependents else "none"
-        lines.append(f"Packages depending on {graph.root}: {summary}")
-    lines.append(f"{edge_label}:")
-    for pkg in graph.order:
-        deps = graph.adjacency.get(pkg, [])
-        joined = ", ".join(deps) if deps else "none"
-        lines.append(f"  {pkg}: {joined}")
-    if graph.cycles:
-        cycle_strs = [f"{src} -> {dst}" for src, dst in graph.cycles]
-        lines.append(f"Cycles / shared edges detected: {', '.join(cycle_strs)}")
-    return "\n".join(lines)
-
-
 def run(argv: Sequence[str] | None = None) -> int:
-    """Execute the CLI application for Stage 4."""
+    """Execute the CLI application for Stage 5."""
     try:
         config = parse_config(argv)
         full_graph = load_full_graph(config)
@@ -75,14 +54,18 @@ def run(argv: Sequence[str] | None = None) -> int:
             dep_graph = build_reverse_bfs_graph(full_graph, config.package)
         else:
             dep_graph = build_bfs_graph(full_graph, config.package)
+        mermaid_code = generate_mermaid_text(dep_graph)
+        saved_path = save_graph_png(mermaid_code, dep_graph, config.output)
     except (
         ConfigValidationError,
         ApkRepositoryError,
         DependencyGraphError,
+        OSError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    print(format_graph_output(dep_graph, reverse=config.reverse))
+    print(mermaid_code)
+    print(f"Saved PNG diagram to: {saved_path}")
     return EXIT_SUCCESS
 
 
