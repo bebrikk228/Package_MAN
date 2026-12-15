@@ -31,40 +31,22 @@ def build_parser() -> argparse.ArgumentParser:
         description="Dependency graph visualizer for Alpine Linux (apk).",
     )
     parser.add_argument(
-        "-p",
-        "--package",
-        required=True,
-        help="Name of the target package to analyze.",
+        "-p", "--package", required=True, help="Target package name."
     )
     parser.add_argument(
-        "-r",
-        "--repo",
-        required=True,
-        help="Repository URL or path to test repository file.",
+        "-r", "--repo", required=True, help="Repository URL or test file path."
     )
     parser.add_argument(
-        "-t",
-        "--test-mode",
-        action="store_true",
-        help="Enable test repository mode using a local file.",
+        "-t", "--test-mode", action="store_true", help="Use local test file."
     )
     parser.add_argument(
-        "-v",
-        "--version",
-        required=True,
-        help="Target version of the package.",
+        "-v", "--version", required=True, help="Target package version."
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        default="graph.png",
-        help="Output PNG filename for the rendered graph.",
+        "-o", "--output", default="graph.png", help="Output PNG filename."
     )
     parser.add_argument(
-        "-R",
-        "--reverse",
-        action="store_true",
-        help="Display reverse dependencies for the target package.",
+        "-R", "--reverse", action="store_true", help="Reverse dependencies."
     )
     return parser
 
