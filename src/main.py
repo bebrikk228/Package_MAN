@@ -12,7 +12,6 @@ from apk_parser import (
 )
 from cli import AppConfig, parse_config
 from dep_graph import (
-    DependencyGraph,
     DependencyGraphError,
     build_bfs_graph,
     build_reverse_bfs_graph,
@@ -26,21 +25,24 @@ EXIT_ERROR = 1
 GZIP_SUFFIX = ".gz"
 
 
+def load_test_graph(config: AppConfig) -> dict[str, list[str]]:
+    """Load repository adjacency graph from a local test file."""
+    try:
+        raw_bytes = Path(config.repository).read_bytes()
+    except OSError as exc:
+        raise DependencyGraphError(
+            f"Cannot read test repository: {exc}"
+        ) from exc
+    if config.repository.endswith(GZIP_SUFFIX):
+        index_text = extract_index_from_bytes(raw_bytes)
+        return build_apk_adjacency(index_text, config.package, config.version)
+    return parse_test_repository(raw_bytes.decode("utf-8"))
+
+
 def load_full_graph(config: AppConfig) -> dict[str, list[str]]:
     """Load repository adjacency graph in test or live Alpine mode."""
     if config.test_mode:
-        try:
-            raw_bytes = Path(config.repository).read_bytes()
-        except OSError as exc:
-            raise DependencyGraphError(
-                f"Cannot read test repository: {exc}"
-            ) from exc
-        if config.repository.endswith(GZIP_SUFFIX):
-            index_text = extract_index_from_bytes(raw_bytes)
-            return build_apk_adjacency(
-                index_text, config.package, config.version
-            )
-        return parse_test_repository(raw_bytes.decode("utf-8"))
+        return load_test_graph(config)
     index_text = fetch_apkindex_text(config.repository)
     return build_apk_adjacency(index_text, config.package, config.version)
 
